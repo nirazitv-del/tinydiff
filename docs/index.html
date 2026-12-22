@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TinyDiff — Cut LLM Output Tokens 70–90% with Forgiving Patches</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --surface: #121620;
+      --surface-2: #181e2c;
+      --border: #242c3e;
+      --text: #e8eef7;
+      --muted: #8b97b0;
+      --amber: #fbbf24;
+      --green: #34d399;
+      --green-soft: rgba(52,211,153,0.14);
+      --red: #fb7185;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: radial-gradient(850px 380px at 15% 0%, rgba(251,191,36,0.12), transparent 60%), radial-gradient(750px 360px at 88% 0%, rgba(52,211,153,0.12), transparent 55%), var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.5; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 26px 20px 64px; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 20px; border-bottom: 1px solid rgba(255,255,255,0.06); flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.15rem; }
+    .mark { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: linear-gradient(135deg, #fbbf24, #34d399); color: #090b10; font-family: var(--mono); font-weight: 800; }
+    .pills { display: flex; gap: 8px; flex-wrap: wrap; }
+    .pill { font-size: 0.78rem; font-weight: 600; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); text-decoration: none; }
+    .pill.green { color: var(--green); border-color: rgba(52,211,153,0.35); background: var(--green-soft); }
+    .hero { text-align: center; padding: 40px 0 24px; }
+    .hero h1 { margin: 0 auto 10px; max-width: 760px; font-size: clamp(1.9rem, 4vw, 3rem); letter-spacing: -0.03em; line-height: 1.1; }
+    .hero h1 span { background: linear-gradient(90deg, var(--amber), var(--green)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .hero p { margin: 0 auto; max-width: 650px; color: var(--muted); }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 24px 0 18px; }
+    .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+    .stat .n { font-family: var(--mono); font-size: 1.45rem; font-weight: 700; }
+    .stat .n.green { color: var(--green); }
+    .stat .n.amber { color: var(--amber); }
+    .stat .l { font-size: 0.78rem; color: var(--muted); }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; margin-bottom: 16px; }
+    .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px; background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: 0.85rem; font-weight: 600; flex-wrap: wrap; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 16px; margin-bottom: 16px; }
+    textarea { width: 100%; min-height: 290px; background: #090c11; color: #dbe6f7; border: none; outline: none; resize: vertical; padding: 14px; font-family: var(--mono); font-size: 0.8rem; line-height: 1.48; }
+    .diff-out { background: #090c11; padding: 14px; font-family: var(--mono); font-size: 0.8rem; white-space: pre-wrap; min-height: 120px; }
+    .add { color: var(--green); }
+    .rem { color: var(--red); }
+    .dim { color: var(--muted); }
+    button { font-family: var(--sans); font-size: 0.8rem; font-weight: 600; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+    button.primary { background: linear-gradient(135deg, var(--amber), var(--green)); color: #090b10; border: none; }
+    footer { text-align: center; color: var(--muted); font-size: 0.82rem; margin-top: 24px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand"><div class="mark">TD</div><span>TinyDiff</span></div>
+      <div class="pills">
+        <span class="pill green">0 LLM Tokens</span>
+        <span class="pill">Any Web Chat</span>
+        <span class="pill">Zero Dependencies</span>
+        <a class="pill" href="https://github.com/nirazitv-del/tinydiff" target="_blank" rel="noopener">GitHub ★</a>
+      </div>
+    </header>
+
+    <section class="hero">
+      <h1>Stop letting web LLMs rewrite <span>400 lines</span> for a 1-line fix.</h1>
+      <p>Copy a minimal patch contract for ChatGPT, Claude, Gemini, or DeepSeek. Paste back their messy reply — even with shifted indentation — and TinyDiff repairs, previews, and applies it locally.</p>
+    </section>
+
+    <div class="stats">
+      <div class="stat"><div class="n" id="sFull">0</div><div class="l">Full-file rewrite (est. output tok)</div></div>
+      <div class="stat"><div class="n green" id="sPatch">0</div><div class="l">TinyDiff patch reply (est. tok)</div></div>
+      <div class="stat"><div class="n amber" id="sPct">0%</div><div class="l">Output tokens saved</div></div>
+      <div class="stat"><div class="n" id="sMatch">—</div><div class="l">Match strategy</div></div>
+    </div>
+
+    <div class="grid">
+      <div class="card" style="margin:0;">
+        <div class="card-head">
+          <span>1. Original File</span>
+          <button id="copyPromptBtn">Copy Tiny Patch Prompt</button>
+        </div>
+        <textarea id="origBox" spellcheck="false"></textarea>
+      </div>
+      <div class="card" style="margin:0;">
+        <div class="card-head">
+          <span>2. Messy LLM Patch Reply</span>
+          <div style="display:flex; gap:6px;">
+            <button class="primary" id="applyBtn">Apply Patch</button>
+            <button id="undoBtn">Undo</button>
+          </div>
+        </div>
+        <textarea id="patchBox" spellcheck="false"></textarea>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span>3. Repaired Preview &amp; Result</span>
+        <button id="dlBtn">Download Patched File</button>
+      </div>
+      <div id="statusLine" class="diff-out"></div>
+    </div>
+
+    <footer><strong>TinyDiff</strong> — MIT License · Works offline with ChatGPT, Claude, Gemini, DeepSeek, and Ollama.</footer>
+  </div>
+
+  <script>
+    const SAMPLE_ORIG = `class BillingService:
+    def __init__(self, tax_rate=0.08, currency="USD"):
+        self.tax_rate = tax_rate
+        self.currency = currency
+        self._coupons = {}
+
+    def register_coupon(self, code, percent_off):
+        if not (0.0 < percent_off <= 100.0):
+            raise ValueError("Coupon percent must be in (0, 100]")
+        self._coupons[code.strip().upper()] = percent_off
+
+    def calculate_discount(self, subtotal_cents, coupon_code):
+        if not coupon_code:
+            return 0
+        pct = self._coupons.get(coupon_code.strip().upper(), 0.0)
+        return round(subtotal_cents * (pct / 100.0))
+
+    def calculate_tax(self, taxable_cents):
+        if taxable_cents <= 0:
+            return 0
+        return round(taxable_cents * self.tax_rate)
+
+    def summarize(self, lines, coupon_code=None):
+        subtotal = sum(line.subtotal_cents() for line in lines)
+        discount = self.calculate_discount(subtotal, coupon_code)
+        tax = self.calculate_tax(max(0, subtotal - discount))
+        return {
+            "currency": self.currency,
+            "subtotal_cents": subtotal,
+            "discount_cents": discount,
+            "tax_cents": tax,
+            "total_cents": max(0, subtotal - discount + tax),
+        }`;
+
+    const SAMPLE_PATCH = `Sure! Here is the minimal patch (with shifted indentation):
+
+<<<<<<< SEARCH
+  def calculate_discount(self, subtotal_cents, coupon_code):
+      if not coupon_code:
+          return 0
+      pct = self._coupons.get(coupon_code.strip().upper(), 0.0)
+      return round(subtotal_cents * (pct / 100.0))
+=======
+  def calculate_discount(self, subtotal_cents, coupon_code):
+      if not coupon_code:
+          return 0
+      pct = min(self._coupons.get(coupon_code.strip().upper(), 0.0), 50.0)
+      return round(subtotal_cents * (pct / 100.0))
+>>>>>>> REPLACE`;
+
+    let lastPatched = SAMPLE_ORIG;
+    let backupOrig = null;
+    const origBox = document.getElementById("origBox");
+    const patchBox = document.getElementById("patchBox");
+    const statusLine = document.getElementById("statusLine");
+
+    function estTok(s) { return s ? Math.max(1, Math.round(s.length / 4)) : 0; }
+    function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+    function commonIndent(lines) {
+      const inds = lines.filter(l => l.trim()).map(l => l.length - l.trimStart().length);
+      return inds.length ? Math.min(...inds) : 0;
+    }
+    function reindent(lines, tgt, src) {
+      const d = tgt - src;
+      return lines.map(l => !l.trim() ? "" : (d >= 0 ? " ".repeat(d) + l : l.slice(Math.min(-d, l.length - l.trimStart().length))));
+    }
+
+    function runPatch(commit) {
+      const orig = origBox.value.replace(/\r\n/g, "\n");
+      const patch = patchBox.value.replace(/\r\n/g, "\n");
+      const m = patch.match(/<{5,9}\s*SEARCH[^\n]*\n([\s\S]*?)\n={5,9}[^\n]*\n([\s\S]*?)\n>{5,9}\s*REPLACE/);
+      const fullTok = estTok(orig), patchTok = estTok(patch);
+      const pct = fullTok ? Math.max(0, (1 - patchTok / fullTok) * 100) : 0;
+      document.getElementById("sFull").textContent = fullTok.toLocaleString();
+      document.getElementById("sPatch").textContent = patchTok.toLocaleString();
+      document.getElementById("sPct").textContent = `${pct.toFixed(1)}%`;
+
+      if (!m) {
+        document.getElementById("sMatch").textContent = "none";
+        statusLine.innerHTML = `<span class="rem">No SEARCH/REPLACE block found.</span>`;
+        return;
+      }
+      const doc = orig.split("\n");
+      const sLines = m[1].split("\n");
+      let rLines = m[2].split("\n");
+      const len = sLines.length;
+      let hit = -1, strat = "";
+
+      const exactHits = [];
+      for (let i = 0; i <= doc.length - len; i++) {
+        if (sLines.every((s, k) => doc[i + k] === s)) exactHits.push(i);
+      }
+      if (exactHits.length === 1) { hit = exactHits[0]; strat = "exact"; }
+      else if (exactHits.length > 1) {
+        document.getElementById("sMatch").textContent = "ambiguous";
+        statusLine.innerHTML = `<span class="rem">Ambiguous match (${exactHits.length} hits). Add more context lines.</span>`;
+        return;
+      } else {
+        const indHits = [];
+        for (let i = 0; i <= doc.length - len; i++) {
+          if (sLines.every((s, k) => doc[i + k].trim() === s.trim())) indHits.push(i);
+        }
+        if (indHits.length === 1) {
+          hit = indHits[0]; strat = "indent-shift";
+          rLines = reindent(rLines, commonIndent(doc.slice(hit, hit + len)), commonIndent(sLines));
+        }
+      }
+
+      if (hit < 0) {
+        document.getElementById("sMatch").textContent = "no match";
+        statusLine.innerHTML = `<span class="rem">No confident match found. Check context lines or use the Python CLI for fuzzy matching.</span>`;
+        return;
+      }
+
+      document.getElementById("sMatch").textContent = strat;
+      const oldSlice = doc.slice(hit, hit + len);
+      const html = [
+        `<span class="dim">Matched L${hit + 1}–L${hit + len} via <strong>${strat}</strong> (file indentation preserved)</span>`,
+        ...oldSlice.map((l, idx) => l === rLines[idx] ? `  ${esc(l)}` : `<span class="rem">- ${esc(l)}</span>`),
+        ...rLines.filter((l, idx) => l !== oldSlice[idx]).map(l => `<span class="add">+ ${esc(l)}</span>`)
+      ];
+      statusLine.innerHTML = html.join("\n");
+      const nextDoc = [...doc];
+      nextDoc.splice(hit, len, ...rLines);
+      lastPatched = nextDoc.join("\n");
+      if (commit) {
+        backupOrig = origBox.value;
+        origBox.value = lastPatched;
+      }
+    }
+
+    document.getElementById("applyBtn").addEventListener("click", () => runPatch(true));
+    document.getElementById("undoBtn").addEventListener("click", () => {
+      if (backupOrig !== null) { origBox.value = backupOrig; backupOrig = null; runPatch(false); }
+    });
+    document.getElementById("copyPromptBtn").addEventListener("click", async e => {
+      const prompt = `Edit \`target_file\` with minimal SEARCH/REPLACE blocks ONLY (no full rewrite, no prose):\n<<<<<<< SEARCH\n<exact lines>\n=======\n<replacement lines>\n>>>>>>> REPLACE\n\n\`\`\`\n${origBox.value}\n\`\`\``;
+      try { await navigator.clipboard.writeText(prompt); e.target.textContent = "Copied!"; setTimeout(() => e.target.textContent = "Copy Tiny Patch Prompt", 1300); } catch {}
+    });
+    document.getElementById("dlBtn").addEventListener("click", () => {
+      const blob = new Blob([lastPatched], { type: "text/plain" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "patched.txt"; a.click();
+    });
+    origBox.addEventListener("input", () => runPatch(false));
+    patchBox.addEventListener("input", () => runPatch(false));
+    origBox.value = SAMPLE_ORIG;
+    patchBox.value = SAMPLE_PATCH;
+    runPatch(false);
+  </script>
+</body>
+</html>

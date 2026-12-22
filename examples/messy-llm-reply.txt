@@ -1,0 +1,17 @@
+Sure! Here is the minimal patch to cap discounts at 50% of the subtotal (notice shifted indentation):
+
+```diff
+<<<<<<< SEARCH
+  def calculate_discount(self, subtotal_cents: int, coupon_code: str | None) -> int:
+      if not coupon_code:
+          return 0
+      pct = self._coupons.get(coupon_code.strip().upper(), 0.0)
+      return round(subtotal_cents * (pct / 100.0))
+=======
+  def calculate_discount(self, subtotal_cents: int, coupon_code: str | None) -> int:
+      if not coupon_code:
+          return 0
+      pct = min(self._coupons.get(coupon_code.strip().upper(), 0.0), 50.0)
+      return round(subtotal_cents * (pct / 100.0))
+>>>>>>> REPLACE
+```

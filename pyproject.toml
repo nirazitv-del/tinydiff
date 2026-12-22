@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tinydiff"
+version = "0.1.0"
+description = "Cut LLM output tokens by 70-90%: generate minimal patch prompts for any web chat and apply messy LLM diffs with forgiving fuzzy matching."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+tinydiff = "tinydiff.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
